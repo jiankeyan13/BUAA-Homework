@@ -1,0 +1,15 @@
+# macOS
+.DS_Store
+._*
+
+# Office temporary lock files
+.~*
+~$*
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.ipynb_checkpoints/
