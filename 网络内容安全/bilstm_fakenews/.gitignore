@@ -1,0 +1,8 @@
+# Generated caches & model checkpoints (reproducible via prepare_data.py & train_eval.py)
+cache/
+*.pt
+*.pth
+logs/
+.venv/
+__pycache__/
+*.py[cod]
