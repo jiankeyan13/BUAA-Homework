@@ -35,7 +35,7 @@
 \graphicspath{{figures/}}
 
 \title{\textbf{网络内容安全课程大作业实验报告}\\[6pt]
-\large 基于双向长短期记忆网络（BiLSTM）的英文虚假新闻二分类与数据清洗消融研究}
+\large 基于双向长短期记忆网络（BiLSTM）的英文虚假新闻检测与数据清洗消融研究}
 \author{姓名：\underline{\hspace{2.8cm}} \quad 学号：\underline{\hspace{2.8cm}} \quad 院系：网络空间安全学院}
 \date{\today}
 
@@ -43,32 +43,32 @@
 \maketitle
 
 \begin{abstract}
-虚假新闻在社交平台与新闻聚合站点上的快速传播已成为网络内容安全领域的重要威胁。本文以 Khan 等人（2021）发布的 \texttt{Combined Corpus} 为基准数据集，采用双向长短期记忆网络（BiLSTM）完成了英文新闻真假二分类的完整建模与评估流程。首先，本文实现了严格保留跨分片换行的原始分片合并与字段校验流程，并对数据集开展了探索性统计分析，发现了该语料中存在的类别分布偏移、长文本截断瓶颈，以及真新闻中普遍存在而假新闻中完全缺失的 UTF-8 编码乱码（Mojibake）伪特征问题。在此基础上，本文在 PyTorch 框架下移植并改进了作者原版 BiLSTM 模型，严格遵循“词表仅在训练集拟合”的无泄漏原则，围绕数据清洗策略、序列截断长度与方式、池化/注意力架构以及训练样本规模共设计并执行了 12 组受控对比实验。实验结果表明：未清洗文本虽在测试集上呈现 94.01\% 的表观准确率，但高度依赖编码乱码捷径；在消除乱码与标点风格干扰的 \texttt{alpha\_clean} 清洗策略下，结合掩码均值-最大池化、Dropout 正则化与 500 词首尾截断（Head+Tail）的 BiLSTM 模型在全部 7,011 条测试集上取得了 \textbf{90.46\%} 的准确率、\textbf{89.01\%} 的 Macro-F1 及 \textbf{0.9581} 的 ROC-AUC，相比作者原版末隐状态 BiLSTM 基线（Macro-F1 82.35\%）提升了 6.66 个百分点。
+虚假新闻在社交平台与新闻聚合站点上的快速传播已成为网络内容安全领域的重要威胁。本文以 Khan 等人（2021）发布的 \texttt{Combined Corpus} 为基准语料，围绕\textbf{数据处理方法}、\textbf{BiLSTM 检测算法设计}与\textbf{实验结果分析}三个核心环节，完成了英文新闻真假二分类的完整研究与工程实现。在数据处理阶段，本文实现了保留跨分片换行的文本级分片合并与按列名对齐校验（确认训练集 79,522 条、测试集 7,011 条），并通过探索性统计分析发现了语料中存在的类别分布偏移、长文本截断瓶颈，以及真新闻中高度普遍而假新闻中完全缺失的 UTF-8 编码乱码（Mojibake）伪特征问题；进而设计了四层次受控清洗方案，并严格坚持“词表仅在训练集拟合”的无泄漏规范。在检测算法阶段，本文基于 PyTorch 移植了作者原版 BiLSTM 末隐状态分类器，并进一步构建了结合掩码均值-最大池化、加性注意力机制与 Dropout 正则化的改进架构。在实验评估阶段，本文在 4 张 RTX 4090 D GPU 上围绕清洗策略、序列长度与截断方式、模型架构及训练规模共执行了 12 组受控实验。结果表明：未清洗文本虽在测试集上呈现 94.01\% 的表观准确率，但其判别高度依赖编码乱码捷径；采用消除编码与标点风格干扰的 \texttt{alpha\_clean} 清洗策略，配合 500 词首尾截断（Head+Tail）与掩码均值-最大池化 BiLSTM 模型，在全部 7,011 条测试集上取得了 \textbf{90.46\%} 的准确率、\textbf{89.01\%} 的 Macro-F1 与 \textbf{0.9581} 的 ROC-AUC，相比作者原版基线（Macro-F1 82.35\%）提升了 6.66 个百分点。
 
-\noindent\textbf{关键词：} 网络内容安全；虚假新闻检测；双向长短期记忆网络（BiLSTM）；数据清洗；伪特征分析
+\noindent\textbf{关键词：} 网络内容安全；虚假新闻检测；数据处理；双向长短期记忆网络（BiLSTM）；伪特征分析
 \end{abstract}
 
 \section{引言}
-随着互联网媒体的普及，虚假新闻以极低的生成与分发成本影响公众认知与社会信任，自动化虚假新闻检测因此成为网络内容安全的核心任务之一。Khan 等人~\cite{khan2021benchmark} 对传统机器学习、循环/卷积神经网络与预训练语言模型在多源英文新闻语料上的表现进行了系统基准评测，并开源了大规模混合语料 \texttt{Combined Corpus}。
+随着互联网信息传播去中心化与内容生产门槛的降低，虚假新闻（Fake News）得以迅速扩散并对公共舆论、金融市场乃至社会安全造成负面冲击。利用自然语言处理与深度学习技术对新闻文本进行自动化真伪鉴别，已成为网络内容安全治理的重要基础手段。Khan 等人~\cite{khan2021benchmark} 在多源英文新闻语料上对传统机器学习、神经网络及预训练语言模型进行了系统的基准评测，并发布了大规模多源混合数据集 \texttt{Combined Corpus}。
 
-结合课程大作业要求，本文选取 \textbf{BiLSTM}~\cite{hochreiter1997lstm,schuster1997bilstm} 作为核心建模方法。相较于传统词袋或 TF-IDF 特征，BiLSTM 能够从正反两个方向对新闻上下文进行序列编码，捕获长距离语义依赖与叙事逻辑。此外，鉴于真实网络语料往往夹杂采集编码异常与格式噪声，本文不仅完成了标准训练与评估流程，还针对数据清洗方式、输入序列截断策略、模型池化结构及训练数据规模开展了系统的受控消融实验，以区分模型学到的真实语义判别能力与数据采集引入的伪特征。
+针对本次课程大作业要求，本文选取\textbf{双向长短期记忆网络（BiLSTM）}~\cite{hochreiter1997lstm,schuster1997bilstm} 作为检测算法，独立完成从原始 CSV 分片合并、文本质量诊断、多策略数据清洗、模型训练验证到完整测试集评估的全链路实现。区别于仅调包输出单一指标的常规流程，本文着重剖析了真实网络语料中的编码噪声与伪特征风险，通过系统消融实验验证了数据处理与模型结构改进对域外泛化性能的真实贡献。
 
-\section{数据合并与探索性分析}
+\section{数据处理方法}
 
-\subsection{原始分片合并与校验}
-原始数据位于 \texttt{data/Combined\_Corpus/} 目录，其中训练集（\texttt{Train/}）包含 29 个按编号切分的 CSV 分片（\texttt{000}--\texttt{028}），测试集（\texttt{Test/}）包含 4 个分片（\texttt{000}--\texttt{003}）。在直接解析原始文件时需要注意两项关键工程细节：
+\subsection{原始分片合并与数据校验}
+原始数据存放在 \texttt{data/Combined\_Corpus/} 目录，其中训练集（\texttt{Train/}）被切分为 29 个 CSV 分片（编号 \texttt{000}--\texttt{028}），测试集（\texttt{Test/}）被切分为 4 个分片（编号 \texttt{000}--\texttt{003}）。在合并原始数据时，本文针对语料格式特点处理了两项关键工程细节：
 \begin{enumerate}
-    \item \textbf{跨分片多行文本拼接}：部分新闻正文包含内部换行符且在分片边界处被截断，因此不能逐片调用 CSV 解析器后再拼接。本文实现的方法为按文件名编号排序，仅保留首片（\texttt{000}）表头，剔除其余分片的首行表头，并在保留原始换行符的前提下进行文本级流式合并，随后再使用 Python 标准库 \texttt{csv.DictReader} 解析完整记录。
-    \item \textbf{按字段名对齐}：训练集表头列顺序为 \texttt{Statement,Label}，而测试集表头列顺序相反，为 \texttt{Label,Statement}。通过按列名读取，避免了列错位问题。
+    \item \textbf{跨分片多行正文的流式拼接}：经检查发现，部分英文新闻正文包含内部换行符，且一条完整记录可能横跨相邻分片（例如训练集分片 \texttt{001} 首部即延续了分片 \texttt{000} 末尾未闭合的引号文本）。若逐片独立调用 CSV 解析器后再合并，将引发记录断裂与解析错位。本文严格按文件编号排序，仅保留首个分片（\texttt{000}）的表头行，去除其余分片的首行表头，并在保留原始换行符的条件下完成文本流拼接，再交由 Python 标准库 \texttt{csv.DictReader} 统一解析。
+    \item \textbf{异构表头的按字段名读取}：训练集表头为 \texttt{Statement,Label}，而测试集表头顺序恰好相反，为 \texttt{Label,Statement}。通过按字段名显式索引，彻底规避了列错位隐患。
 \end{enumerate}
-合并解析后的样本量校验结果为：训练集共 \textbf{79,522 条}，测试集共 \textbf{7,011 条}，无缺失正文记录，与任务说明书完全一致。其中标签 \texttt{0} 表示虚假新闻（Fake），标签 \texttt{1} 表示真实新闻（Real）。
+合并完成后经校验，训练集为 \textbf{79,522 条}、测试集为 \textbf{7,011 条}，无空正文记录，与任务说明书要求完全一致。其中 \texttt{Statement} 为新闻正文，标签 \texttt{Label=0} 表示虚假新闻（Fake），\texttt{Label=1} 表示真实新闻（Real）。
 
-\subsection{数据集统计特征与伪特征发现}
-为合理制定预处理与建模方案，本文对合并后的训练集与测试集进行了统计分析，关键指标汇总于表~\ref{tab:eda}，分布可视化见图~\ref{fig:eda}。
+\subsection{数据集探索分析与伪特征诊断}
+为指导后续清洗与序列化设计，本文对合并后的全量训练集与测试集进行了探索性统计分析（见表~\ref{tab:eda} 与图~\ref{fig:eda}）。
 
 \begin{table}[H]
 \centering
-\caption{Combined Corpus 训练集与测试集基础统计信息}
+\caption{Combined Corpus 训练集与测试集基础统计特征}
 \label{tab:eda}
 \small
 \begin{tabular}{lccccccc}
@@ -88,43 +88,99 @@
     \label{fig:eda}
 \end{figure}
 
-由图~\ref{fig:eda} 与表~\ref{tab:eda} 可归纳出三点直接影响实验设计的数据特征：
+由统计结果可发现三类对内容安全建模具有关键影响的数据现象：
 \begin{itemize}
-    \item \textbf{显著的编码乱码伪特征（Spurious Artifact）}：大量真实新闻源自 \textit{The Guardian} 与 \textit{The New York Times}，在语料构建过程中发生了 UTF-8 字节被误按 Latin-1/CP1252 解码的现象（英文弯引号、破折号及重音字符被错误解码为多字节拉丁扩展乱码序列）。统计显示，训练集中 74.4\%（30,250/40,663）的真新闻与测试集中高达 99.0\%（4,722/4,769）的真新闻包含此类乱码，而两集合中假新闻的乱码比例均为 \textbf{0.0\%}。若模型直接输入未清洗原文，将极易利用编码噪声作为分类捷径，导致离线评测虚高而实际部署失效。
-    \item \textbf{较长的文档长度分布}：训练集与测试集的词数中位数分别为 497 词与 627 词，75\% 分位分别达到 862 词与 960 词。沿用作者源码默认的 300 词首部截断会丢失半数以上的正文信息，因此有必要考察更长窗口及首尾拼接截断的效果。
-    \item \textbf{训练集与测试集的类别分布偏移}：训练集类别近乎均衡（48.9\% vs.\ 51.1\%），但测试集明显偏向真实新闻（32.0\% vs.\ 68.0\%）。因此，除总体准确率（Accuracy）外，综合考察宏平均 F1（Macro-F1）与混淆矩阵尤为必要。
+    \item \textbf{编码乱码构成的伪特征（Spurious Artifact）}：语料中大量真实新闻采集自 \textit{The Guardian} 与 \textit{The New York Times}，在入库过程中出现了 UTF-8 字节被误按 Latin-1/CP1252 解码的现象（英文弯引号、破折号及重音字符被错译为多字节拉丁扩展乱码序列）。统计显示，训练集中 74.4\%（30,250/40,663）与测试集中高达 99.0\%（4,722/4,769）的真新闻包含此类乱码，而两集合中假新闻的乱码比例均为 \textbf{0.0\%}。若直接将未清洗原文输入模型，神经网络会迅速学会以编码乱码作为分类捷径，造成测试指标虚高但缺乏真实语义泛化能力。
+    \item \textbf{长文本分布与截断瓶颈}：训练集与测试集的词数中位数分别达到 497 词与 627 词，75\% 分位分别高达 862 词与 960 词。直接沿用作者代码默认的 300 词首部截断将丢弃过半正文内容。
+    \item \textbf{训练集与测试集的类别分布偏移}：训练集两类比例接近 1:1（48.9\% vs.\ 51.1\%），而测试集真新闻占比显著升至 68.0\%（假新闻仅占 32.0\%）。因此，除总体准确率（Accuracy）外，必须结合宏平均 F1（Macro-F1）与混淆矩阵全面评估少数类（假新闻）的检出效果。
 \end{itemize}
 
-\section{预处理方案与 BiLSTM 模型设计}
-
-\subsection{四种数据清洗策略}
-作者仓库自带的清洗脚本 \texttt{Clean\_Texts.py} 存在处理顺序缺陷（在第 12 行即移除了全部标点，导致后续 URL/IP 正则与英文缩写展开失效），且移除了全部停用词并执行词干提取。为系统评估数据清洗对 BiLSTM 泛化性能的影响，本文设计了由浅入深的 4 种受控清洗模式：
+\subsection{多层次文本清洗策略}
+作者仓库附带的 \texttt{Clean\_Texts.py} 存在明显处理顺序缺陷：脚本在第 12 行先删除了全部标点符号，导致后续第 14--38 行的 URL/IP 匹配正则以及 \texttt{what's}、\texttt{n't} 等英文缩写展开规则基本失效；同时，其执行的停用词过滤与词干提取主要面向词袋模型，未必利于序列神经网络。为此，本文修正了处理顺序并构建了 4 档受控清洗模式：
 \begin{enumerate}
-    \item \textbf{\texttt{raw}（最小处理基线）}：仅执行小写化与空白分词，保留原始编码乱码与附着标点，用于量化伪特征导致的指标虚高。
-    \item \textbf{\texttt{fix\_basic}（乱码修复 + 轻量清洗）}：利用 \texttt{ftfy} 修复 UTF-8 乱码并统一 Unicode 引号与破折号为标准 ASCII；在标点切分前将 URL 与 IP 分别替换为统一占位符 \texttt{urltoken}/\texttt{iptoken}；规范展开常见英文缩写（如 \texttt{n't}$\rightarrow$\texttt{not}、\texttt{'re}$\rightarrow$\texttt{are}）；保留独立标点、停用词与原始词形。
-    \item \textbf{\texttt{alpha\_clean}（乱码修复 + 纯字母数字清洗）}：在 \texttt{fix\_basic} 基础上进一步剔除全部标点与非 ASCII 符号，仅保留 \texttt{[a-z0-9]+} 词元，同时完整保留停用词与词形变化，从而彻底消除编码与标点风格差异，迫使模型依据词汇与句法语义进行判别。
-    \item \textbf{\texttt{paper\_heavy}（修正版论文重清洗）}：在 \texttt{alpha\_clean} 基础上进一步移除英文停用词及长度小于 3 的短词，并采用 NLTK \texttt{SnowballStemmer} 执行词干提取，用于检验传统强清洗流程是否适用于序列神经网络。
+    \item \textbf{\texttt{raw}（最小处理基线）}：仅执行小写化与空白分词，完整保留原始乱码与附着标点，用于量化编码捷径对评测结果的虚高影响。
+    \item \textbf{\texttt{fix\_basic}（乱码修复 + 轻量清洗）}：首先利用 \texttt{ftfy} 修复 UTF-8 误解码乱码并将弯引号、破折号等 Unicode 标点规范化为标准 ASCII；其次在标点切分前将 URL 与 IP 分别替换为占位词元 \texttt{urltoken} 与 \texttt{iptoken}；随后统一小写并展开常见英文缩写（如 \texttt{n't}$\rightarrow$\texttt{not}、\texttt{'ve}$\rightarrow$\texttt{have} 等）；最后使用正则切分保留独立标点、停用词与原始词形。
+    \item \textbf{\texttt{alpha\_clean}（乱码修复 + 纯字母数字清洗）}：在 \texttt{fix\_basic} 完成乱码修复、URL/IP 归一化与缩写展开的基础上，进一步移除全部标点与非 ASCII 符号，仅保留 \texttt{[a-z0-9]+} 词元，同时保留全部停用词与词形变化。该模式旨在彻底消除不同新闻源在编码与标点排版上的风格捷径，使模型专注于词汇与句法语义。
+    \item \textbf{\texttt{paper\_heavy}（修正版论文重清洗）}：在 \texttt{alpha\_clean} 基础上，对标原论文思路进一步剔除英文停用词及长度小于 3 的短词，并使用 NLTK \texttt{SnowballStemmer} 进行词干提取，用于评估传统重清洗策略对 BiLSTM 的实际增益或损耗。
 \end{enumerate}
 
-\subsection{防数据泄漏的划分、词表构建与截断策略}
-所有全量实验均严格遵循无泄漏原则：首先将 79,522 条训练集按标签分层划分为 \textbf{71,569 条训练子集}（90\%）与 \textbf{7,953 条验证集}（10\%），固定随机种子 \texttt{seed=42}；若进行 5,000 条分层抽样对照实验，则先从训练池分层抽取 5,000 条再按 9:1 划分为 4,500 条训练与 500 条验证样本。词表（最大容量 30,000，最小词频 \texttt{min\_freq=2}，预留 \texttt{<PAD>=0}、\texttt{<UNK>=1}）\textbf{仅在训练子集上拟合}，验证集与全部 7,011 条测试集均使用该词表进行映射。在序列截断方面，本文对比了常规首部截断（\texttt{head}，取前 $L$ 词）与首尾拼接截断（\texttt{head\_tail}，取前 $\lfloor L/2 \rfloor$ 词与末 $\lceil L/2 \rceil$ 词，以同时捕获新闻导语与结尾总结）。
-
-\subsection{BiLSTM 模型架构}
-作者原版 Keras 脚本依赖未随课程包提供的预生成词向量 \texttt{.pickle} 文件。本文基于 PyTorch 2.5 重新实现了端到端可训练的 BiLSTM 分类器，并在前向传播中引入 \texttt{pack\_padded\_sequence} 屏蔽填充位（\texttt{<PAD>}）对循环隐状态的影响。模型统一采用 100 维词嵌入层与隐层维度 $H=100$ 的双向 LSTM 层（每时间步输出拼接隐状态 $\mathbf{h}_t = [\overrightarrow{\mathbf{h}}_t; \overleftarrow{\mathbf{h}}_t] \in \mathbb{R}^{2H}$），考察以下三种池化/输出架构：
+\subsection{无泄漏划分、词表构建与序列截断}
+为杜绝数据泄漏，本文严格遵守以下数据划分与编码规范：
 \begin{itemize}
-    \item \textbf{\texttt{BiLSTM-Last}（作者原版基线）}：不设 Dropout，直接拼接末时间步的正反向最终隐状态 $[\overrightarrow{\mathbf{h}}_T; \overleftarrow{\mathbf{h}}_1] \in \mathbb{R}^{2H}$ 经线性层输出二分类 Logit。
-    \item \textbf{\texttt{BiLSTM-Pool}（掩码均值-最大池化）}：在词嵌入后与分类头前加入 \texttt{Dropout(0.3)}，对所有非填充时间步输出分别计算掩码平均池化与掩码最大池化并拼接：
-    \begin{equation}
-        \mathbf{z}_{\text{pool}} = \left[ \frac{1}{L}\sum_{t=1}^{L}\mathbf{h}_t \;\middle\|\; \max_{1 \le t \le L}\mathbf{h}_t \right] \in \mathbb{R}^{4H}
-    \end{equation}
-    以缓解长序列末端遗忘问题并捕获局部显著判别片段。
-    \item \textbf{\texttt{BiLSTM-Attn}（加性注意力池化）}：在非填充时间步上引入可学习的加性注意力权重 $\alpha_t = \operatorname{softmax}_t\big(\mathbf{v}^\top \tanh(\mathbf{W}\mathbf{h}_t + \mathbf{b})\big)$，加权聚合得到全局文档表示 $\mathbf{z}_{\text{attn}} = \sum_{t=1}^{L} \alpha_t \mathbf{h}_t \in \mathbb{R}^{2H}$。
+    \item \textbf{分层划分}：在全量实验中，将 79,522 条训练集按 \texttt{Label} 分层划分为 \textbf{71,569 条训练子集}（90\%）与 \textbf{7,953 条验证集}（10\%），固定随机种子 \texttt{seed=42}。同时，针对说明书提出的有限算力方案，增设了按标签分层抽取 5,000 条训练池（4,500 训练 / 500 验证，\texttt{seed=42}）的对照实验。全部 7,011 条测试集在训练、调参与早停阶段全程隔离。
+    \item \textbf{训练集专属词表}：词表最大容量设为 $V = 30{,}000$，最小词频阈值 \texttt{min\_freq=2}，预留索引 \texttt{0}（\texttt{<PAD>}）与 \texttt{1}（\texttt{<UNK>}）。词频统计与词表构建\textbf{严格仅在训练子集上拟合}，再用于映射验证集与测试集。经统计，\texttt{raw} 模式的训练集 OOV 率高达 8.87\%，而经过规范分词的 \texttt{alpha\_clean} 将训练集与测试集 OOV 率分别降至 2.99\% 与 2.48\%。
+    \item \textbf{截断与填充策略}：针对长新闻特征，本文对比了\textbf{首部截断}（\texttt{head}，取前 $L$ 个词元，考察 $L \in \{150, 300, 500\}$）与\textbf{首尾拼接截断}（\texttt{head\_tail}，取前 $\lfloor L/2 \rfloor$ 词与末尾 $\lceil L/2 \rceil$ 词，考察 $L=500$），以兼顾新闻导语的核心陈述与结尾处的总结或来源署名特征。长度不足 $L$ 的序列以 \texttt{<PAD>} 填充，并记录每条样本的真实有效长度 $L_i$。
 \end{itemize}
-模型采用带 Logits 的二元交叉熵损失（\texttt{BCEWithLogitsLoss}）、Adam 优化器（初始学习率 $10^{-3}$，权重衰减 $10^{-5}$，梯度裁剪阈值 5.0），Batch Size 为 128，最多训练 12 轮（5,000 样本实验为 15 轮）。训练过程中依据验证集 Macro-F1 执行学习率衰减（\texttt{ReduceLROnPlateau}，衰减因子 0.5，耐心值 2）与早停（耐心值 4），并仅加载验证集最优权重在 7,011 条测试集上进行一次性评估。
 
-\section{实验结果与分析}
+\section{检测算法介绍}
 
-所有实验在 4 张 NVIDIA GeForce RTX 4090 D GPU 上并行完成，全部 12 组实验在完整 7,011 条测试集上的详细评估结果汇总于表~\ref{tab:all_results}。
+\subsection{双向长短期记忆网络（BiLSTM）原理}
+新闻文本的真伪判别往往依赖上下文语境、转折修饰与长距离语义连贯性。标准循环神经网络（RNN）在处理数百词长度的新闻正文时容易出现梯度消失问题，而长短期记忆网络（LSTM）~\cite{hochreiter1997lstm} 通过引入细胞状态 $\mathbf{c}_t$ 与三个门控单元，实现了对长程依赖信息的有效记忆与选择性遗忘。
+
+给定经词嵌入层映射后的第 $t$ 步词向量 $\mathbf{x}_t \in \mathbb{R}^{d}$（本文取 $d=100$），单向 LSTM 在时间步 $t$ 的状态更新公式如下：
+\begin{align}
+    \mathbf{f}_t &= \sigma(\mathbf{W}_f \mathbf{x}_t + \mathbf{U}_f \mathbf{h}_{t-1} + \mathbf{b}_f), \\
+    \mathbf{i}_t &= \sigma(\mathbf{W}_i \mathbf{x}_t + \mathbf{U}_i \mathbf{h}_{t-1} + \mathbf{b}_i), \\
+    \tilde{\mathbf{c}}_t &= \tanh(\mathbf{W}_c \mathbf{x}_t + \mathbf{U}_c \mathbf{h}_{t-1} + \mathbf{b}_c), \\
+    \mathbf{c}_t &= \mathbf{f}_t \odot \mathbf{c}_{t-1} + \mathbf{i}_t \odot \tilde{\mathbf{c}}_t, \\
+    \mathbf{o}_t &= \sigma(\mathbf{W}_o \mathbf{x}_t + \mathbf{U}_o \mathbf{h}_{t-1} + \mathbf{b}_o), \\
+    \mathbf{h}_t &= \mathbf{o}_t \odot \tanh(\mathbf{c}_t),
+\end{align}
+其中 $\mathbf{f}_t$、$\mathbf{i}_t$、$\mathbf{o}_t$ 分别为遗忘门、输入门与输出门，$\sigma(\cdot)$ 为 Sigmoid 激活函数，$\odot$ 表示按元素哈达玛积。
+
+由于单向 LSTM 仅能利用历史前文信息，双向 LSTM（BiLSTM）~\cite{schuster1997bilstm} 同时部署前向与后向两条独立的 LSTM 分支，分别沿正序（$1 \to L_i$）与逆序（$L_i \to 1$）编码序列，并将同一时间步的前后向隐状态拼接作为上下文感知的词级表示：
+\begin{equation}
+    \mathbf{h}_t = \big[\,\overrightarrow{\mathbf{h}}_t \; ; \; \overleftarrow{\mathbf{h}}_t\,\big] \in \mathbb{R}^{2H}, \quad t = 1, 2, \dots, L_i
+\end{equation}
+在工程实现中，本文利用 PyTorch 的 \texttt{pack\_padded\_sequence} 与 \texttt{pad\_packed\_sequence} 机制按样本真实长度 $L_i$ 动态打包序列，确保填充位 \texttt{<PAD>} 既不参与递归状态更新，也不会污染反向分支的初始隐状态。
+
+\subsection{文档表示聚合与分类架构设计}
+作者原版代码 \texttt{Bi\_LSTM\_Create\_Model.py} 依赖未附带的外部 GloVe \texttt{.pickle} 文件，且结构上未设 Dropout、仅使用最终时间步隐状态进行分类。本文基于 PyTorch 2.5 重新构建了端到端可训练词嵌入的 BiLSTM 检测框架，统一设定词嵌入维度 $d=100$、单向隐层维度 $H=100$（双向拼接维度 $2H=200$），并设计对比了三种文档级表示聚合方式：
+\begin{enumerate}
+    \item \textbf{\texttt{BiLSTM-Last}（作者原版基线）}：不加 Dropout，直接拼接前向末步隐状态 $\overrightarrow{\mathbf{h}}_{L_i}$ 与后向首步隐状态 $\overleftarrow{\mathbf{h}}_1$ 构成文档向量 $\mathbf{z}_{\text{last}} \in \mathbb{R}^{2H}$，送入全连接层输出分类 Logit。
+    \item \textbf{\texttt{BiLSTM-Pool}（掩码均值-最大池化 + Dropout）}：在词嵌入层后与全连接分类头前均施加概率为 $p=0.3$ 的 Dropout 正则化；在所有有效时间步 $t \in \{1,\dots,L_i\}$ 上，利用布尔掩码屏蔽填充位后同时提取平均池化（捕获全局主题与整体语调）和最大池化（捕捉局部煽动性措辞或关键事实片段），拼接构成文档表示：
+    \begin{equation}
+        \mathbf{z}_{\text{pool}} = \left[ \frac{1}{L_i}\sum_{t=1}^{L_i}\mathbf{h}_t \;\middle\|\; \max_{1 \le t \le L_i}\mathbf{h}_t \right] \in \mathbb{R}^{4H}
+    \end{equation}
+    \item \textbf{\texttt{BiLSTM-Attn}（加性注意力池化 + Dropout）}：通过单层前馈网络计算每个有效词元的归一化注意力权重，动态聚焦于对真伪判别贡献最大的关键语义片段：
+    \begin{equation}
+        u_t = \mathbf{v}^\top \tanh(\mathbf{W}_a \mathbf{h}_t + \mathbf{b}_a), \quad
+        \alpha_t = \frac{\exp(u_t)}{\sum_{k=1}^{L_i}\exp(u_k)}, \quad
+        \mathbf{z}_{\text{attn}} = \sum_{t=1}^{L_i} \alpha_t \mathbf{h}_t \in \mathbb{R}^{2H}
+    \end{equation}
+\end{enumerate}
+最终文档表示 $\mathbf{z}$ 经线性分类头映射为标量 Logit $\hat{s} = \mathbf{w}^\top \mathbf{z} + b$，并由 $\hat{p} = \sigma(\hat{s})$ 给出新闻为真实新闻的预测概率（默认判定阈值 $0.5$）。此外，本文还测试了堆叠 2 层双向 LSTM（\texttt{num\_layers=2}）的深层变体以检验模型容量与过拟合的权衡。
+
+\subsection{损失函数、优化策略与超参数配置}
+针对二分类任务，模型采用数值稳定的带 Logits 二元交叉熵损失函数（\texttt{BCEWithLogitsLoss}）：
+\begin{equation}
+    \mathcal{L} = -\frac{1}{N}\sum_{i=1}^{N} \Big[ y_i \log \sigma(\hat{s}_i) + (1 - y_i)\log\big(1 - \sigma(\hat{s}_i)\big) \Big]
+\end{equation}
+训练阶段采用 Adam 优化器，并施加最大范数为 5.0 的梯度裁剪（Gradient Clipping）防止长序列反向传播引发梯度爆炸。每个训练轮次结束后在验证集上计算 Macro-F1，配合学习率自适应衰减与早停机制保存验证集最优权重，确保模型选择严格独立于测试集。核心超参数汇总如表~\ref{tab:hparams} 所示。
+
+\begin{table}[H]
+\centering
+\caption{BiLSTM 检测模型核心超参数与训练配置}
+\label{tab:hparams}
+\small
+\begin{tabular}{llll}
+\toprule
+配置项 & 参数取值 & 配置项 & 参数取值 \\
+\midrule
+词表大小上限 ($V$) & 30,000（\texttt{min\_freq=2}） & 批大小（Batch Size） & 128 \\
+词嵌入维度 ($d$) & 100（端到端可训练） & 优化器与初始学习率 & Adam, $\text{lr}=10^{-3}$ \\
+LSTM 隐层维度 ($H$) & 100（双向拼接 200） & 权重衰减 / 梯度裁剪 & $10^{-5}$ / max\_norm=5.0 \\
+Dropout 比率 & 0.3（原版基线 0.0） & 学习率调度 & ReduceLROnPlateau ($\times 0.5$, p=2) \\
+最大序列长度 ($L$) & 150 / 300 / 500 & 最大轮次 / 早停耐心值 & 12 轮（5k 样本 15 轮） / 4（5） \\
+随机种子（Seed） & 42 & 评价指标 & Accuracy, Macro-F1, ROC-AUC, CM \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{实验结果分析}
+
+\subsection{实验环境与总体结果汇总}
+全部实验在配备 4 张 NVIDIA GeForce RTX 4090 D（24 GB 显存）的 Linux 服务器上基于 Python 3.12 与 PyTorch 2.5.1+cu121 并行执行。所有 12 组受控实验在验证集与完整 7,011 条测试集上的详细评估结果汇总于表~\ref{tab:all_results}。
 
 \begin{table}[H]
 \centering
@@ -156,9 +212,9 @@ Exp 12 & \texttt{raw}         & Last (1L, d=0.0) & 300 (Head)      & 79,522 & 97
 \subsection{数据清洗方式消融分析}
 固定模型结构为 \texttt{BiLSTM-Pool}（\texttt{max\_len=300}），对比 Exp 1--4 的结果（图~\ref{fig:clean} 与图~\ref{fig:curves}），可以得到以下清晰规律：
 \begin{enumerate}
-    \item \textbf{编码乱码捷径导致未清洗模型评测虚高}：尽管 \texttt{raw} 模式的词表未登录词率（OOV）高达 8.87\%（因标点与单词粘连），其在测试集上仍达到 94.01\% 的准确率与 92.97\% 的 Macro-F1，且真新闻召回率高达 97.4\%（仅 123 例漏判）。然而一旦修复乱码（Exp 2），测试集准确率与 Macro-F1 分别骤降 6.52 与 7.87 个百分点（同等现象亦见于作者原版架构 Exp 12 与 Exp 5 的对比，Macro-F1 下降 7.37 个百分点）。这从实证角度证实，未清洗模型主要依赖真新闻特有的编码乱码作为捷径，而非真正理解新闻语义。
-    \item \textbf{去除标点风格差异可增强跨分布泛化}：对比 Exp 2（\texttt{fix\_basic}）与 Exp 3（\texttt{alpha\_clean}），前者在同分布验证集上略高（98.09\% vs.\ 97.79\%），但后者在跨分布测试集上反超前者 0.97\% 准确率与 1.30\% Macro-F1（88.46\% / 86.40\%）。这表明不同新闻来源在引号、破折号及感叹号上的排版习惯同样构成域偏移因素，统一去除标点有助于提升模型的域外泛化能力。
-    \item \textbf{过度清洗不利于序列模型}：Exp 4（\texttt{paper\_heavy}）移除停用词并做词干提取后，验证集与测试集准确率均略低于 \texttt{alpha\_clean}（测试准确率 88.05\% vs.\ 88.46\%）。对于依赖上下文语序的 BiLSTM 而言，保留停用词（尤其是 \texttt{not}、\texttt{no} 等否定词与人称代词）及完整词形能够保留更完整的句法与语义线索。
+    \item \textbf{编码乱码捷径导致未清洗模型评测虚高}：尽管 \texttt{raw} 模式的词表未登录词率（OOV）高达 8.87\%，其在测试集上仍呈现 94.01\% 的表观准确率与 92.97\% 的 Macro-F1，且真新闻召回率高达 97.4\%（仅 123 例漏判）。但一旦修复编码乱码（Exp 2），测试集准确率与 Macro-F1 分别骤降 6.52 与 7.87 个百分点（同等现象在作者原版架构 Exp 12 与 Exp 5 之间亦复现，Macro-F1 下降 7.37 个百分点）。这一对照实证了未清洗模型严重依赖采集乱码特征，脱离该编码环境后泛化能力将显著退化。
+    \item \textbf{去除标点风格差异可增强跨分布泛化}：对比 Exp 2（\texttt{fix\_basic}）与 Exp 3（\texttt{alpha\_clean}），前者在同分布验证集上略高（98.09\% vs.\ 97.79\%），但后者在跨源测试集上反超前者 0.97\% 准确率与 1.30\% Macro-F1（88.46\% / 86.40\%）。这说明不同媒体来源在引号、破折号及感叹号上的排版习惯同样构成域偏移因素，统一去除标点有助于促使模型聚焦内容语义并提升域外泛化。
+    \item \textbf{过度清洗不利于序列神经网络}：Exp 4（\texttt{paper\_heavy}）移除停用词并做词干提取后，验证集与测试集准确率均略低于 \texttt{alpha\_clean}（测试准确率 88.05\% vs.\ 88.46\%）。对于依赖上下文语序的 BiLSTM 而言，保留否定词（如 \texttt{not}、\texttt{no}）、人称代词及完整词形变化能够保留更完整的句法与语义线索。
 \end{enumerate}
 
 \begin{figure}[H]
@@ -176,11 +232,11 @@ Exp 12 & \texttt{raw}         & Last (1L, d=0.0) & 300 (Head)      & 79,522 & 97
 \end{figure}
 
 \subsection{序列长度、模型结构与样本规模消融}
-基于跨测试集泛化最优且无伪特征干扰的 \texttt{alpha\_clean} 清洗方案，图~\ref{fig:ablation} 展示了序列长度、模型架构与训练规模对性能的影响：
+基于跨测试集泛化最优且消除伪特征干扰的 \texttt{alpha\_clean} 清洗策略，图~\ref{fig:ablation} 展示了序列截断、模型架构与训练规模三项消融结果：
 \begin{itemize}
-    \item \textbf{序列长度与首尾截断显著提升长新闻检测效果}：由图~\ref{fig:ablation}(a) 可见，当 \texttt{max\_len} 从 150 增至 300 再增至 500（Head）时，测试集 Macro-F1 由 81.58\% 依次提升至 86.40\% 和 88.88\%（累计提升 +7.30 个百分点）。进一步采用首尾拼接截断 \texttt{500 (Head+Tail)}（Exp 7）后，准确率达到 \textbf{90.46\%}、Macro-F1 达到 \textbf{89.01\%}，取得全部干净数据实验中的最优表现。这与数据集分析中“文章中位数超过 500 词”的统计特征高度吻合。
-    \item \textbf{池化与注意力机制大幅超越原版末隐状态基线}：由图~\ref{fig:ablation}(b) 可见，在相同 \texttt{alpha\_clean} 与 \texttt{L=300} 条件下，作者原版无 Dropout 的 \texttt{BiLSTM-Last}（Exp 5）测试集 Macro-F1 仅为 82.35\%；引入 Dropout 与掩码均值-最大池化（Exp 3）后提升至 86.40\%（+4.05\%），采用加性注意力（Exp 6）则进一步提升至 86.94\%（+4.59\%）。此外，在 \texttt{L=500 (Head+Tail)} 条件下堆叠 2 层 BiLSTM（Exp 11）虽然验证集 F1 升至 98.43\%，但测试集 Macro-F1 反略降至 88.61\%，呈现出一定程度的过拟合，说明单层 BiLSTM 配合适当正则化已具备更优的泛化平衡。
-    \item \textbf{全量数据训练的必要性}：对比 Exp 8（按说明书分层抽样 5,000 条训练）与 Exp 3（全量 79,522 条），测试集准确率从 80.49\% 提升至 88.46\%（+7.97\%），Macro-F1 从 76.66\% 提升至 86.40\%（+9.74\%），表明端到端训练词嵌入的神经模型充分受益于大规模语料。
+    \item \textbf{序列长度与首尾截断带来最大语义增益}：由图~\ref{fig:ablation}(a) 可见，当 \texttt{max\_len} 由 150 增至 300 再增至 500（Head）时，测试集 Macro-F1 从 81.58\% 稳步提升至 86.40\% 和 88.88\%（累计提升 +7.30 个百分点）。进一步采用首尾拼接截断 \texttt{500 (Head+Tail)}（Exp 7）后，测试集准确率达到 \textbf{90.46\%}、Macro-F1 达到 \textbf{89.01\%}，成为全部干净数据实验中的最优模型。这与前述数据集词数中位数达 497--627 词的分布规律高度一致。
+    \item \textbf{池化与注意力机制大幅超越原版末隐状态基线}：由图~\ref{fig:ablation}(b) 可见，在相同 \texttt{alpha\_clean} 与 \texttt{L=300} 条件下，作者原版无 Dropout 的 \texttt{BiLSTM-Last}（Exp 5）测试集 Macro-F1 仅为 82.35\%；引入 Dropout 与掩码均值-最大池化（Exp 3）后升至 86.40\%（+4.05\%），引入加性注意力（Exp 6）进一步升至 86.94\%（+4.59\%）。此外，在 \texttt{L=500 (Head+Tail)} 下堆叠 2 层 BiLSTM（Exp 11）虽将验证集 F1 推高至 98.43\%，但测试集 Macro-F1 反略降至 88.61\%，显示单层 BiLSTM 搭配正则化具有更优的泛化平衡。
+    \item \textbf{全量数据训练显著优于 5,000 条抽样}：对比 Exp 8（按说明书分层抽样 5,000 条训练）与 Exp 3（全量 79,522 条），测试集准确率从 80.49\% 提升至 88.46\%（+7.97\%），Macro-F1 从 76.66\% 提升至 86.40\%（+9.74\%），表明端到端学习词嵌入的深度序列模型高度受益于充足的训练语料。
 \end{itemize}
 
 \begin{figure}[H]
@@ -190,14 +246,14 @@ Exp 12 & \texttt{raw}         & Last (1L, d=0.0) & 300 (Head)      & 79,522 & 97
     \label{fig:ablation}
 \end{figure}
 
-\subsection{混淆矩阵与 ROC/PR 曲线分析}
-图~\ref{fig:cm} 与图~\ref{fig:roc} 进一步呈现了主要模型在 7,011 条测试集上的细粒度判别行为。以推荐的最佳干净模型 \textbf{Exp 7}（\texttt{alpha\_clean} + \texttt{BiLSTM-Pool} + \texttt{L=500 Head+Tail}）为例：
+\subsection{测试集混淆矩阵与 ROC/PR 曲线分析}
+图~\ref{fig:cm} 与图~\ref{fig:roc} 进一步呈现了主要模型在 7,011 条测试集上的细粒度分类表现。以本文推荐的最佳干净模型 \textbf{Exp 7}（\texttt{alpha\_clean} + \texttt{BiLSTM-Pool} + \texttt{L=500 Head+Tail}）为例：
 \begin{itemize}
-    \item \textbf{假新闻（Label 0，2,242 条）}：精确率（Precision）为 85.38\%，召回率（Recall）为 84.66\%（正确识别 1,898 条，误报为真新闻 344 条），F1 为 85.02\%；
-    \item \textbf{真新闻（Label 1，4,769 条）}：精确率为 92.82\%，召回率为 93.19\%（正确识别 4,444 条，误判为假新闻 325 条），F1 为 93.00\%；
+    \item \textbf{假新闻（Label 0，2,242 条）}：精确率（Precision）为 85.38\%，召回率（Recall）为 84.66\%（正确检出 1,898 条，漏报为真新闻 344 条），F1 值为 85.02\%；
+    \item \textbf{真新闻（Label 1，4,769 条）}：精确率为 92.82\%，召回率为 93.19\%（正确识别 4,444 条，误判为假新闻 325 条），F1 值为 93.00\%；
     \item \textbf{综合性能}：总体 Accuracy 为 \textbf{90.46\%}，Macro-F1 为 \textbf{89.01\%}，ROC-AUC 为 \textbf{0.9581}，PR 曲线平均精确率（AP）为 \textbf{0.9764}。
 \end{itemize}
-横向对比图~\ref{fig:cm} 可以看出，作者原版 \texttt{BiLSTM-Last}（Exp 5）对假新闻的漏检较为严重（假新闻召回率仅 67.9\%，719 条假新闻被误判为真），而引入池化与 500 词首尾上下文后（Exp 7），假新闻召回率大幅提升至 84.7\%，在不牺牲真新闻高召回率的前提下显著降低了内容安全场景中最危险的“假新闻漏放”风险。
+横向对比图~\ref{fig:cm} 可见，作者原版 \texttt{BiLSTM-Last}（Exp 5）存在严重的假新闻漏检问题（假新闻召回率仅 67.9\%，有 719 条虚假新闻被放行）；而在引入掩码池化、Dropout 与 500 词首尾上下文后（Exp 7），假新闻召回率大幅提升至 84.7\%，同时保持 93.2\% 的真新闻召回率，在网络内容安全场景下有效降低了虚假信息漏检风险。
 
 \begin{figure}[H]
     \centering
@@ -213,8 +269,17 @@ Exp 12 & \texttt{raw}         & Last (1L, d=0.0) & 300 (Head)      & 79,522 & 97
     \label{fig:roc}
 \end{figure}
 
-\section{实验复现命令}
-本项目代码与依赖配置位于 \texttt{bilstm\_fakenews/} 目录，使用 \texttt{uv} 管理独立 Python 3.12 环境（PyTorch 2.5.1+cu121）。完整复现步骤如下：
+\section{算法代码结构与复现命令}
+配套算法代码位于提交目录 \texttt{bilstm\_fakenews/} 下，采用模块化组织并通过 \texttt{uv} 锁定依赖环境：
+\begin{itemize}
+    \item \texttt{data\_utils.py}：分片流式合并与条数校验、4 种文本清洗分词器、无泄漏词表类及 \texttt{head}/\texttt{head\_tail} 编码器；
+    \item \texttt{model.py}：PyTorch 版 \texttt{BiLSTMClassifier}，统一封装 \texttt{last}、\texttt{pool}、\texttt{attn} 三种架构与变长序列打包；
+    \item \texttt{prepare\_data.py}：一键完成分片合并、EDA 统计导出与 4 种清洗模式并行分词缓存；
+    \item \texttt{train\_eval.py}：完整训练、验证集早停调度与测试集指标、混淆矩阵及 ROC/PR 导出脚本；
+    \item \texttt{run\_batch1.sh}、\texttt{run\_batch2.sh} 与 \texttt{plot\_figures.py}：4-GPU 并行消融脚本与全部矢量 PDF 绘图脚本。
+\end{itemize}
+
+完整复现命令如下：
 \begin{lstlisting}[language=bash]
 cd bilstm_fakenews
 uv sync
@@ -226,12 +291,12 @@ CUDA_VISIBLE_DEVICES=0 uv run python train_eval.py \
   --clean-mode alpha_clean --arch pool --dropout 0.3 \
   --max-len 500 --truncation head_tail --epochs 12 --patience 4 --seed 42
 
-# 或在 4 张 GPU 上并行复现全部 12 组对比实验并重新生成全部矢量 PDF 图表
+# 在 4 张 GPU 上并行复现全部 12 组对比实验并重新生成报告用矢量 PDF 图表
 bash run_batch1.sh && bash run_batch2.sh && uv run python plot_figures.py
 \end{lstlisting}
 
 \section{总结}
-本文围绕 \texttt{Combined Corpus} 英文虚假新闻二分类任务，完成了从原始 CSV 分片合规拼接、数据质量诊断、多策略文本清洗到 PyTorch BiLSTM 模型训练与评估的完整实验工作。数据层面的探索与消融分析表明，真实网络语料中隐含的编码乱码与排版风格差异极易诱导深度模型学习伪特征，严格的数据清洗与合理的长文本首尾截断对保障内容安全检测模型的真实泛化能力至关重要。最终，采用 \texttt{alpha\_clean} 清洗策略与 500 词首尾截断的 \texttt{BiLSTM-Pool} 模型在全部 7,011 条测试集上取得了 90.46\% 的准确率与 89.01\% 的 Macro-F1，较原版 BiLSTM 基线具有明显优势。未来工作可进一步引入预训练词向量（如 GloVe）或预训练语言模型（如 RoBERTa/DeBERTa），并结合领域自适应方法缓解跨新闻源分布偏移问题。
+本文围绕 \texttt{Combined Corpus} 英文虚假新闻二分类任务，系统完成了数据处理方法设计、BiLSTM 检测算法移植改进与多维度实验结果分析。通过探索性诊断与受控清洗消融实验，本文揭示了该基准语料中编码乱码伪特征引发的评测虚高问题，验证了 \texttt{alpha\_clean} 清洗策略、500 词首尾截断与掩码均值-最大池化在提升模型真实语义判别能力与假新闻召回率上的显著作用，最终在完整 7,011 条测试集上取得了 90.46\% 的准确率与 89.01\% 的 Macro-F1。后续研究可进一步结合预训练词向量或预训练语言模型（如 RoBERTa/DeBERTa）及跨源领域自适应技术，持续提升虚假新闻检测系统在开放网络环境中的稳健性。
 
 \bibliographystyle{plain}
 \bibliography{references}
