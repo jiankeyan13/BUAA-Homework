@@ -11,6 +11,23 @@
 \usepackage{listings}
 \usepackage{hyperref}
 
+% 中英文字体配置（Overleaf XeLaTeX 预装 Google Noto CJK 字体，无需额外上传字体文件）
+% 正文采用思源宋体（Noto Serif CJK SC），标题采用思源黑体（Noto Sans CJK SC），英文字体匹配 Noto Serif/Sans
+\setmainfont{Noto Serif}
+\setsansfont{Noto Sans}
+\setCJKmainfont[AutoFakeSlant=0.18]{Noto Serif CJK SC}
+\setCJKsansfont{Noto Sans CJK SC}
+\setCJKmonofont{Noto Sans Mono CJK SC}
+
+\ctexset{
+    section = {
+        format = \Large\sffamily\bfseries\raggedright,
+    },
+    subsection = {
+        format = \large\sffamily\bfseries\raggedright,
+    },
+}
+
 \hypersetup{
     colorlinks=true,
     linkcolor=blue!60!black,
@@ -34,9 +51,9 @@
 
 \graphicspath{{figures/}}
 
-\title{\textbf{网络内容安全课程大作业实验报告}\\[6pt]
+\title{\sffamily\textbf{网络内容安全课程大作业实验报告}\\[6pt]
 \large 基于双向长短期记忆网络（BiLSTM）的英文虚假新闻检测与数据清洗消融研究}
-\author{姓名：\underline{\hspace{2.8cm}} \quad 学号：\underline{\hspace{2.8cm}} \quad 院系：网络空间安全学院}
+\author{姓名：许喆 \quad 学号：SY2639212 \quad 院系：网络空间安全学院}
 \date{\today}
 
 \begin{document}
